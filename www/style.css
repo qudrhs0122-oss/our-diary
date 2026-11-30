@@ -289,6 +289,13 @@ img.av { display: block; }
 .emo-panel button { font-size: 26px; padding: 5px 0; border-radius: 10px; line-height: 1.2; }
 .emo-panel button:active { background: #f6ece9; }
 .emo-panel .emo-title { grid-column: 1 / -1; font-size: 12px; color: var(--muted); padding: 4px 2px 0; }
+/* 고양이 이모티콘 */
+.emo-panel .stk-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.emo-panel button.stk { padding: 4px; border-radius: 12px; }
+.emo-panel button.stk img { width: 100%; max-width: 76px; aspect-ratio: 1; display: block; margin: 0 auto; pointer-events: none; }
+.emo-panel:has(.stk-grid) { max-height: 280px; }
+.bubble.sticker-bubble { background: none !important; border: none !important; box-shadow: none !important; padding: 0 !important; }
+.bubble.sticker-bubble img.sticker { width: 120px; height: 120px; display: block; }
 .bubble.big-emoji { background: none !important; border: none !important; font-size: 46px; padding: 0 2px; line-height: 1.15; }
 
 /* 채팅 댓글 · 사진 끌어다 놓기 */

@@ -881,7 +881,7 @@ dropZone('#tab-chat', setTalkFile);
 function setReply(n) {
   replyTo = n;
   if (!n) { $('#talk-reply').classList.add('hidden'); return; }
-  $('#talk-reply-text').textContent = `${n.author}님 글에 댓글 · ${n.text ? n.text.replace(/\s+/g, ' ').slice(0, 40) : '📷 사진'}`;
+  $('#talk-reply-text').textContent = `${n.author}님 글에 댓글 · ${n.text ? (stickerOf(n.text) ? '🐱 이모티콘' : n.text.replace(/\s+/g, ' ').slice(0, 40)) : '📷 사진'}`;
   $('#talk-reply').classList.remove('hidden');
   talkText.focus();
 }
@@ -1217,9 +1217,15 @@ const EMOJI = {
   '기타': '✨ 🎉 🎁 🌸 🌹 🌙 ⭐ ☀️ 🌈 🔥 💯 💤 💩 👻 🎵 📷',
 };
 const RECENT_KEY = 'recentEmoji';
+// 고양이 이모티콘 (www/stickers/cat01~16.png) — 누르면 바로 보내짐, 메시지에는 [[cat:01]] 로 저장
+const STICKERS = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, '0'));
+const STICKER_RE = /^\[\[cat:(\d{2})\]\]$/;
+function stickerOf(t) { const m = STICKER_RE.exec(String(t || '').trim()); return m && STICKERS.includes(m[1]) ? m[1] : null; }
+function stickerImg(id) { return `<img class="sticker" src="stickers/cat${id}.png" alt="고양이 이모티콘" draggable="false">`; }
 function emojiPanelHtml() {
   const recent = store.get(RECENT_KEY, []);
-  let h = '';
+  let h = '<div class="emo-title">고양이</div><div class="stk-grid">'
+    + STICKERS.map((id) => `<button type="button" class="stk" data-stk="${id}"><img src="stickers/cat${id}.png" alt=""></button>`).join('') + '</div>';
   if (recent.length) h += '<div class="emo-title">최근</div>' + recent.map((e) => `<button type="button">${e}</button>`).join('');
   for (const [title, list] of Object.entries(EMOJI)) {
     h += `<div class="emo-title">${title}</div>` + list.split(' ').map((e) => `<button type="button">${e}</button>`).join('');
@@ -1244,6 +1250,7 @@ $$('.emo-btn').forEach((btn) => {
   panel.addEventListener('mousedown', (e) => e.preventDefault());
   panel.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.stk) { panel.classList.add('hidden'); sendSticker(id, b.dataset.stk); return; }
     const em = b.textContent;
     const [a, z] = caret[id] || [ta.value.length, ta.value.length];
     ta.value = ta.value.slice(0, a) + em + ta.value.slice(z);
@@ -1253,12 +1260,27 @@ $$('.emo-btn').forEach((btn) => {
     store.set(RECENT_KEY, r);
   });
 });
+async function sendSticker(id, stk) {
+  const code = `[[cat:${stk}]]`;
+  try {
+    if (id === 'talk-text') {
+      await db.insert('chats', { body: packTalk({ t: code, p: null, r: replyTo?.id || null }), author: me });
+      const wasReply = !!replyTo; setReply(null);
+      await loadTalk(!wasReply);
+    } else {
+      await db.insert('notes', { body: code, photo_path: null, author: me });
+      await loadNotes(true);
+    }
+  } catch (e) { handleErr(e); }
+}
 // 보내면 이모티콘 창 닫기
 ['#chat-send', '#talk-send'].forEach((s) => $(s).addEventListener('click', () => $$('.emo-panel').forEach((p) => p.classList.add('hidden'))));
 
 // 이모티콘만 보내면 크게 보여주기
 const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|‍|️|\s)+$/u;
 function bubbleHtml(body) {
+  const stk = stickerOf(body);
+  if (stk) return `<div class="bubble sticker-bubble">${stickerImg(stk)}</div>`;
   const t = String(body || '').trim();
   const n = Array.from(t.matchAll(/\p{Extended_Pictographic}/gu)).length;
   const big = t && EMOJI_ONLY.test(t) && n > 0 && n <= 3;
