@@ -881,7 +881,7 @@ dropZone('#tab-chat', setTalkFile);
 function setReply(n) {
   replyTo = n;
   if (!n) { $('#talk-reply').classList.add('hidden'); return; }
-  $('#talk-reply-text').textContent = `${n.author}님 글에 댓글 · ${n.text ? (stickerOf(n.text) ? '🐱 이모티콘' : n.text.replace(/\s+/g, ' ').slice(0, 40)) : '📷 사진'}`;
+  $('#talk-reply-text').textContent = `${n.author}님 글에 댓글 · ${n.text ? (stickerOf(n.text) ? '🎨 이모티콘' : n.text.replace(/\s+/g, ' ').slice(0, 40)) : '📷 사진'}`;
   $('#talk-reply').classList.remove('hidden');
   talkText.focus();
 }
@@ -1217,15 +1217,29 @@ const EMOJI = {
   '기타': '✨ 🎉 🎁 🌸 🌹 🌙 ⭐ ☀️ 🌈 🔥 💯 💤 💩 👻 🎵 📷',
 };
 const RECENT_KEY = 'recentEmoji';
-// 고양이 이모티콘 (www/stickers/cat01~16.png) — 누르면 바로 보내짐, 메시지에는 [[cat:01]] 로 저장
-const STICKERS = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, '0'));
-const STICKER_RE = /^\[\[cat:(\d{2})\]\]$/;
-function stickerOf(t) { const m = STICKER_RE.exec(String(t || '').trim()); return m && STICKERS.includes(m[1]) ? m[1] : null; }
-function stickerImg(id) { return `<img class="sticker" src="stickers/cat${id}.png" alt="고양이 이모티콘" draggable="false">`; }
+// 그림 이모티콘 (www/stickers/<묶음><번호>.png) — 누르면 바로 보내짐, 메시지에는 [[cat:01]] 처럼 저장
+const STICKER_PACKS = [
+  { key: 'pink', title: '말랑이', n: 10 },
+  { key: 'cat', title: '고양이', n: 16 },
+];
+const STICKER_RE = /^\[\[([a-z]+):(\d{2})\]\]$/;
+function stickerOf(t) {
+  const m = STICKER_RE.exec(String(t || '').trim()); if (!m) return null;
+  const pk = STICKER_PACKS.find((x) => x.key === m[1]);
+  return pk && +m[2] >= 1 && +m[2] <= pk.n ? m[1] + m[2] : null;
+}
+function stickerImg(id) { return `<img class="sticker" src="stickers/${id}.png" alt="이모티콘" draggable="false">`; }
 function emojiPanelHtml() {
   const recent = store.get(RECENT_KEY, []);
-  let h = '<div class="emo-title">고양이</div><div class="stk-grid">'
-    + STICKERS.map((id) => `<button type="button" class="stk" data-stk="${id}"><img src="stickers/cat${id}.png" alt=""></button>`).join('') + '</div>';
+  let h = '';
+  for (const pk of STICKER_PACKS) {
+    h += `<div class="emo-title">${pk.title}</div><div class="stk-grid">`;
+    for (let i = 1; i <= pk.n; i++) {
+      const id = pk.key + String(i).padStart(2, '0');
+      h += `<button type="button" class="stk" data-stk="${id}"><img src="stickers/${id}.png" alt=""></button>`;
+    }
+    h += '</div>';
+  }
   if (recent.length) h += '<div class="emo-title">최근</div>' + recent.map((e) => `<button type="button">${e}</button>`).join('');
   for (const [title, list] of Object.entries(EMOJI)) {
     h += `<div class="emo-title">${title}</div>` + list.split(' ').map((e) => `<button type="button">${e}</button>`).join('');
@@ -1261,7 +1275,7 @@ $$('.emo-btn').forEach((btn) => {
   });
 });
 async function sendSticker(id, stk) {
-  const code = `[[cat:${stk}]]`;
+  const code = `[[${stk.slice(0, -2)}:${stk.slice(-2)}]]`;
   try {
     if (id === 'talk-text') {
       await db.insert('chats', { body: packTalk({ t: code, p: null, r: replyTo?.id || null }), author: me });
