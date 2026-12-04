@@ -148,7 +148,7 @@ function switchTab(t) {
   stopPoll();
   if (t === 'cal') { loadMonth(); tickDday(); renderDdayNext(); }
   if (t === 'notes') { loadNotes(true); poll = setInterval(() => loadNotes(false), 4000); }
-  if (t === 'chat') { loadTalk(true).then(beat); poll = setInterval(() => { loadTalk(false); beat(); }, 3000); }
+  if (t === 'chat') { talkStick = true; requestAnimationFrame(talkToBottom); loadTalk(true).then(beat); poll = setInterval(() => { loadTalk(false); beat(); }, 3000); }
   if (t === 'photos') loadAlbum();
   if (t === 'map') { initMap(); setTimeout(() => map && map.invalidateSize(), 50); loadPlaces(); }
   if (t === 'heart') { openHeart(); poll = setInterval(loadHearts, 3000); }
@@ -754,42 +754,43 @@ async function loadTalk(scroll) {
     const list = (rows || []).map(unpackTalk);
     const sig = ymd(new Date()) + list.map((n) => n.id).join(',');
     if (sig === talkSig && !scroll) return;
-    const box = $('#talk');
-    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    if (scroll) talkStick = true;
     talk = list; talkSig = sig;
     await signUrls(talk.map((n) => n.photo)).catch(() => {});
     await ensureAvatars(talk.map((n) => n.author));
     renderTalk();
-    if (scroll || atBottom) box.scrollTop = box.scrollHeight;
     cleanOldTalkPhotos();
   } catch (e) { if (scroll) handleErr(e); }
+}
+function talkQuoteHtml(n) {
+  if (!n.parent) return '';
+  const p = talk.find((x) => x.id === n.parent);
+  const what = !p ? '삭제된 메시지' : p.text ? (stickerOf(p.text) ? '🎨 이모티콘' : p.text.replace(/\s+/g, ' ').slice(0, 40)) : '📷 사진';
+  return `<div class="quote" data-jump="${p ? esc(p.id) : ''}"><b>↪ ${esc(p ? p.author : '')}님에게 댓글</b><span>${esc(what)}</span></div>`;
 }
 function talkMsgHtml(n, who, showName, cls = '') {
   return `<div class="msg ${who} ${cls}" data-id="${n.id}">
       ${showName ? `<div class="name">${esc(n.author)}</div>` : ''}
+      ${talkQuoteHtml(n)}
       ${n.photo ? `<img src="${photoUrl(n.photo)}" data-path="${esc(n.photo)}" alt="">` : ''}
       ${n.text ? bubbleHtml(n.text) : ''}
       <div class="time">${who === 'me' ? readMark(n.created_at) : ''}${hm(n.created_at)}</div></div>`;
 }
+// 맨 아래(최근 메시지)를 보고 있으면 새로 그리거나 사진이 늦게 떠도 계속 맨 아래 유지
+let talkStick = true;
+function talkToBottom() { const box = $('#talk'); box.scrollTop = box.scrollHeight; }
+$('#talk').addEventListener('scroll', () => { const box = $('#talk'); talkStick = box.scrollHeight - box.scrollTop - box.clientHeight < 80; }, { passive: true });
 function renderTalk() {
-  const ids = new Set(talk.map((n) => n.id));
-  const kids = new Map();
-  for (const n of talk) if (n.parent && ids.has(n.parent)) { if (!kids.has(n.parent)) kids.set(n.parent, []); kids.get(n.parent).push(n); }
+  const stick = talkStick;
   let lastAuthor = '';
-  $('#talk').innerHTML = talk.filter((n) => !(n.parent && ids.has(n.parent))).map((n) => {
+  // 댓글도 시간 순서대로 맨 아래에 붙음 (원글은 댓글 위에 작게 표시)
+  $('#talk').innerHTML = talk.map((n) => {
     const who = mine(n.author) ? 'me' : 'you';
-    const first = n.author !== lastAuthor; lastAuthor = n.author;
-    const cs = kids.get(n.id) || [];
-    if (cs.length) lastAuthor = '';
-    const replies = cs.length ? `<div class="replies ${who}">${cs.map((c) => {
-      const cw = mine(c.author) ? 'me' : 'you';
-      return `<div class="reply-line ${cw}">${avatarHtml(c.author, cw, false)}${talkMsgHtml(c, cw, true, 'reply')}</div>`;
-    }).join('')}</div>` : '';
-    return `<div class="line ${who}">${avatarHtml(n.author, who, !first)}${talkMsgHtml(n, who, who === 'you' && first)}</div>${replies}`;
+    const first = n.author !== lastAuthor || !!n.parent; lastAuthor = n.author;
+    return `<div class="line ${who}">${avatarHtml(n.author, who, !first)}${talkMsgHtml(n, who, who === 'you' && first)}</div>`;
   }).join('') || '<div class="empty">오늘의 대화를 시작해 보세요 💬<br><small>메시지를 누르면 댓글을 달 수 있어요</small></div>';
-  $$('#talk img:not(.av)').forEach((img) => img.addEventListener('load', () => {
-    const box = $('#talk'); if (box.scrollHeight - box.scrollTop - box.clientHeight < 400) box.scrollTop = box.scrollHeight;
-  }, { once: true }));
+  if (stick) { talkStick = true; talkToBottom(); }
+  $$('#talk img:not(.av)').forEach((img) => img.addEventListener('load', () => { if (talkStick) talkToBottom(); }, { once: true }));
 }
 // 어제 이전 채팅 사진은 조용히 정리
 let cleanedDay = '';
@@ -893,6 +894,12 @@ $('#talk').addEventListener('click', (e) => {
     openViewer({ path: n.photo, caption: n.text, author: n.author, when: `${prettyDate(ymd(new Date(n.created_at)))} ${hm(n.created_at)}`, canDelete: false });
     return;
   }
+  const q = e.target.closest('.quote[data-jump]');
+  if (q && q.dataset.jump) { // 원글 위치로 이동
+    const t = $('#talk').querySelector(`.msg[data-id="${CSS.escape(q.dataset.jump)}"]`);
+    if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1200); }
+    return;
+  }
   const m = e.target.closest('.msg'); if (!m) return;
   const n = talk.find((x) => x.id === m.dataset.id); if (!n) return;
   setReply(talk.find((x) => x.id === n.parent) || n); // 댓글을 누르면 같은 원글에 댓글
@@ -914,8 +921,8 @@ $('#talk-send').onclick = async () => {
     await db.insert('chats', { body: packTalk({ t: text, p, r: replyTo?.id || null }), author: me });
     talkText.value = ''; talkText.style.height = 'auto';
     talkFile = null; $('#talk-preview').classList.add('hidden');
-    const wasReply = !!replyTo; setReply(null);
-    await loadTalk(!wasReply);
+    setReply(null);
+    await loadTalk(true);
   } catch (e) { handleErr(e); } finally { btn.disabled = false; busy(false); }
 };
 
@@ -1279,8 +1286,8 @@ async function sendSticker(id, stk) {
   try {
     if (id === 'talk-text') {
       await db.insert('chats', { body: packTalk({ t: code, p: null, r: replyTo?.id || null }), author: me });
-      const wasReply = !!replyTo; setReply(null);
-      await loadTalk(!wasReply);
+      setReply(null);
+      await loadTalk(true);
     } else {
       await db.insert('notes', { body: code, photo_path: null, author: me });
       await loadNotes(true);
